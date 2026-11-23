@@ -1,0 +1,45 @@
+id = "gridcraft"
+version = "0.19.4"
+name = "GridCraft (ACowork)"
+description = "ACowork hosted adaptation of GridCraft - Spreadsheets and data in an iframe. Based on GridCraft by the ArtCraft team; not an ArtCraft product."
+icon = "gridcraft"
+builtin = false
+
+[process]
+runtime = "generic"
+binary = "gridcraft-acowork"
+port_hint = 18092
+port_file = "gridcraft.port"
+health_path = "/health"
+
+[mcp]
+path = "/mcp"
+protocol = "streamable-http"
+auto_inject = true
+gateway_path = "/api/apps/gridcraft/mcp"
+
+[ui]
+path = "/ui/"
+mode = "webview"
+
+[ui.canvas]
+kind = "visual"
+preview_path = "/?file={workspace_file}"
+extensions = ["xlsx", "xls", "xlsm", "xlsb", "ods", "csv", "tsv", "scjson"]
+
+[ui.nav]
+label = "GridCraft (ACowork)"
+icon = "gridcraft"
+order = 42
+
+[activation]
+events = ["onStartup", "onNavigate"]
+
+[permissions]
+platform = ["identity.read", "context.read"]
+
+[package]
+app_api = 1
+# Filled by package.ps1 / package.sh for the target being built.
+platforms = ["windows-x86_64"]
+entry = "bin/gridcraft-acowork.exe"
