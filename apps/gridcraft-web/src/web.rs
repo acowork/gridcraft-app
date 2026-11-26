@@ -86,6 +86,16 @@ pub fn start() {
                     ) {
                         app.ui.language = browser;
                     }
+                    // A host that embeds the sheet names the language its own chrome is drawn in
+                    // (`?lang=`). That is an instruction, not a guess about the visitor's browser,
+                    // so the CJK locales are honoured here too — but only when this build carries
+                    // the face, or the labels would be tofu. A preference the person in front of
+                    // the screen saved below still wins: that was their own choice.
+                    if let Some(host) = query_param("lang").and_then(|tag| gridcraft_ui_egui::i18n::Language::parse(&tag)) {
+                        if gridcraft_ui_egui::theme::ui_language_has_face(host) {
+                            app.ui.language = host;
+                        }
+                    }
                     // Preferences from an earlier visit (#1562), as the desktop app reads `ui.json`
                     // and `prefs.json`; a saved language replaces the browser's.
                     let (stored_ui, stored_prefs) = (stored(crate::prefs::UI_KEY), stored(crate::prefs::PREFS_KEY));

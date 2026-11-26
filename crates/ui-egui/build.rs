@@ -67,10 +67,38 @@ fn emit_craft_fonts() {
         }
         None => {}
     }
+    emit_ui_hans(&mut src);
     src.push_str("];\n");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default()).join("craft_fonts.rs");
     if let Err(e) = std::fs::write(&out, src) {
         println!("cargo::error=writing {}: {e}", out.display());
+    }
+}
+
+/// The derived Simplified Chinese interface face, embedded when `GRIDCRAFT_UI_HANS` names it.
+///
+/// Its own variable rather than another `CRAFT_FONTS_DIR` row: the file is cut from this
+/// repository's own catalog (`packaging/acowork/subset-ui-font.py`), so it exists without a
+/// craft-fonts checkout at all, and only covers interface labels. A named-but-missing file is a
+/// build error, not a warning: silently dropping the face is exactly how a Chinese interface
+/// turns into tofu boxes or a language that will not stay selected.
+fn emit_ui_hans(src: &mut String) {
+    println!("cargo::rerun-if-env-changed=GRIDCRAFT_UI_HANS");
+    let Some(given) = std::env::var_os("GRIDCRAFT_UI_HANS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    match given.canonicalize() {
+        Ok(path) if path.is_file() => {
+            let _ = writeln!(
+                src,
+                "    CraftFont {{ family: {:?}, style: {:?}, scripts: &[{:?}, {:?}], bytes: include_bytes!({path:?}) }},",
+                craft_fonts_policy::UI_HANS_FAMILY,
+                "Regular",
+                "Hans",
+                "Hani",
+            );
+        }
+        _ => println!("cargo::error=GRIDCRAFT_UI_HANS={}: no such face (build it with packaging/acowork/subset-ui-font.py)", given.display()),
     }
 }
 

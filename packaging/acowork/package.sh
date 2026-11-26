@@ -53,6 +53,21 @@ if [[ -n "$WEB_ARCHIVE" ]]; then
   cp -R "$(dirname "$index")/." "$OUT_DIR/ui/"
   rm -rf "$tmp"
 elif [[ "$WITH_WEB_UI" == "1" ]]; then
+  # A hosted build that can show a Chinese interface needs the faces: craft-fonts for Japanese and
+  # Korean, and a subset of the Chinese face cut from this repository's own catalog — the full face
+  # is 13.3 MB, which is exactly what the web allowlist exists to keep out. Without a checkout the
+  # build still succeeds and offers only the languages its fonts cover, as everywhere else in this
+  # pipeline treats craft-fonts as optional input.
+  fonts="${CRAFT_FONTS_DIR:-$(cd "$ROOT/.." && pwd)/craft-fonts}"
+  if [[ -f "$fonts/fonts/manifest.txt" ]]; then
+    export CRAFT_FONTS_DIR="$fonts"
+    hans="$ROOT/dist/fonts/gridcraft-ui-hans.ttf"
+    python3 "$ROOT/packaging/acowork/subset-ui-font.py" --fonts-dir "$fonts" --out "$hans"
+    export GRIDCRAFT_UI_HANS="$hans"
+    echo "gridcraft-web: craft-fonts $fonts, interface Chinese $hans"
+  else
+    echo "warning: no craft-fonts checkout at $fonts (set CRAFT_FONTS_DIR): the web build carries no CJK face" >&2
+  fi
   echo "Building gridcraft-web via trunk..."
   (cd "$ROOT/apps/gridcraft-web" && trunk build --release)
   cp -R "$ROOT/dist/web/." "$OUT_DIR/ui/"

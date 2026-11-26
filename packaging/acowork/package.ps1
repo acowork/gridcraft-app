@@ -64,6 +64,23 @@ if ($WebArchive) {
         }
     }
 } elseif ($WithWebUi) {
+    # A hosted build that can show a Chinese interface needs the faces: craft-fonts for Japanese
+    # and Korean, and a subset of the Chinese face cut from this repository's own catalog — the
+    # full face is 13.3 MB, which is exactly what the web allowlist exists to keep out. Without a
+    # checkout the build still succeeds and the interface offers only the languages its fonts
+    # cover, the same optional-input rule the rest of the font pipeline follows.
+    $fonts = $env:CRAFT_FONTS_DIR
+    if (-not $fonts) { $fonts = (Resolve-Path (Join-Path $Root "..\craft-fonts") -ErrorAction SilentlyContinue).Path }
+    if ($fonts -and (Test-Path (Join-Path $fonts "fonts/manifest.txt"))) {
+        $env:CRAFT_FONTS_DIR = $fonts
+        $hans = Join-Path $Root "dist\fonts\gridcraft-ui-hans.ttf"
+        python (Join-Path $PSScriptRoot "subset-ui-font.py") --fonts-dir $fonts --out $hans
+        if ($LASTEXITCODE -ne 0) { throw "the interface Chinese subset did not build" }
+        $env:GRIDCRAFT_UI_HANS = (Resolve-Path $hans).Path
+        Write-Host "gridcraft-web: craft-fonts $fonts, interface Chinese $env:GRIDCRAFT_UI_HANS"
+    } else {
+        Write-Warning "no craft-fonts checkout (set CRAFT_FONTS_DIR): the web build carries no CJK face, so a Chinese, Japanese or Korean interface cannot be shown"
+    }
     Write-Host "Building gridcraft-web via trunk..."
     Push-Location (Join-Path $Root "apps\gridcraft-web")
     try {

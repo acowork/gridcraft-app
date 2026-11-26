@@ -33,9 +33,20 @@ pub const REQUIRED_FACES: &[(&str, &str, &[&str])] = &[
 /// the manifest, so only `CRAFT_FONTS_REQUIRED=1` builds demand it.
 pub const CHINESE_FACES: &[(&str, &str, &[&str])] = &[("LXGW WenKai Lite", "Regular", &["Hani", "Hans"])];
 
+/// The family name of the derived Simplified Chinese interface face — the one and only place it
+/// is spelled. `build.rs` emits it, the allowlist below admits it, and `chinese_font_loaded` looks
+/// for it; a rename in one of the three alone would drop Chinese from a hosted build in silence.
+pub const UI_HANS_FAMILY: &str = "GridCraft UI Hans";
+
 /// The explicit web allowlist. Browser builds embed only these faces; the Noto CJK collection and
 /// the document-only faces stay off the wasm bundle. `Noto Sans Symbols` supplies `⌃`, and
 /// `Noto Sans Symbols 2` supplies `✕`, `◀` and `✓`; `📋` still comes from egui's bundled emoji.
+///
+/// [`UI_HANS_FAMILY`] is the exception that proves the rule rather than a hole in it: it is not a
+/// craft-fonts row but a build-derived subset (`GRIDCRAFT_UI_HANS`, see `build.rs`) carrying only
+/// the few hundred hanzi the Simplified Chinese interface catalog renders — 0.2 MB against the
+/// 13.3 MB full face the filter exists to keep out. A hosted build can therefore show a Chinese
+/// interface without the wasm budget decision that barred CJK being reversed for document text.
 pub const WEB_ALLOWED: &[(&str, &str)] = &[
     ("BIZ UDPGothic", "Regular"),
     ("BIZ UDPGothic", "Bold"),
@@ -43,6 +54,7 @@ pub const WEB_ALLOWED: &[(&str, &str)] = &[
     ("Noto Sans Symbols", "Regular"),
     ("Noto Sans Symbols 2", "Regular"),
     ("Noto Sans Arabic", "Regular"),
+    (UI_HANS_FAMILY, "Regular"),
 ];
 
 /// One validated `fonts/manifest.txt` row. Only the fields GridCraft consumes are kept.
@@ -175,11 +187,18 @@ mod tests {
                 ("Noto Sans Symbols", "Regular"),
                 ("Noto Sans Symbols 2", "Regular"),
                 ("Noto Sans Arabic", "Regular"),
+                (UI_HANS_FAMILY, "Regular"),
             ]
         );
         for (family, _) in WEB_ALLOWED {
             assert!(!barred(family), "{family} must not be barred");
-            assert!(REQUIRED_FACES.iter().any(|(f, _, _)| f == family), "{family} must be a required face");
+            // A web face is either a craft-fonts row a release must carry, or the derived
+            // interface subset — which is cut from this repository's own catalog, so it is never
+            // a manifest row and cannot be demanded of a build that did not ask for it.
+            assert!(
+                REQUIRED_FACES.iter().any(|(f, _, _)| f == family) || *family == UI_HANS_FAMILY,
+                "{family} must be a required face or the derived interface subset"
+            );
         }
         assert!(!WEB_ALLOWED.iter().any(|(family, _)| family.contains("CJK")), "the web allowlist must contain no CJK collection face");
     }

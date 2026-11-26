@@ -36,9 +36,29 @@ script into `/ui/` ([`apps/gridcraft-acowork/src/ui.rs`](apps/gridcraft-acowork/
   `craft-web-host` bridge listens on the canvas — the `?host=parent` transport can never
   connect from the sandboxed (opaque-origin) iframe;
 - maps ACowork's theme message to `view.darkMode` `{ on: true | false }`;
+- maps ACowork's locale message to `app.language.set` `{ language: "zh-CN" }` — the command takes
+  the tag as it arrives, because `Language::parse` keeps the primary subtag;
 - delivers the workspace file as the app's `gridcraft:open` event (`{name, bytes}`);
 - forwards `gridcraft:save` to the Desktop, which writes the file back through
   `PUT /api/agents/{id}/workspaces/file` (`contentBase64`) and answers `saved`.
+
+## Interface language, and the face that makes Chinese possible
+
+ACowork names its interface language twice: as `?lang=` in the entry URL (read in
+`apps/gridcraft-web/src/web.rs` before the first frame is drawn) and as a `locale` message
+whenever it changes. A CJK language is applied only when this build carries a face for it —
+the web start-up already refuses a CJK *browser* locale for the same reason: tofu is worse
+than English, and a language that cannot be drawn must not be selected.
+
+Japanese and Korean come from craft-fonts (`BIZ UDPGothic`, `NanumGothic`) and are already on
+the web allowlist. Simplified Chinese is not, and cannot be: the full LXGW WenKai Lite face is
+13.3 MB, which is what the allowlist exists to keep out of a wasm bundle. So
+[`packaging/acowork/subset-ui-font.py`](packaging/acowork/subset-ui-font.py) cuts that face to
+the codepoints `crates/ui-egui/src/i18n/zh.rs` actually renders — 498 of them, 0.2 MB — and
+`GRIDCRAFT_UI_HANS` embeds the result as `GridCraft UI Hans` (a derived face carries its own
+name, per its OFL licence). `package.ps1` and `package.sh -WithWebUi` do both when a
+craft-fonts checkout is reachable; without one the build still succeeds and simply does not
+offer Chinese.
 
 Workspace extensions this build claims (`packaging/acowork/app.toml`
 `[ui.canvas] extensions`): `xlsx`, `xls`, `xlsm`, `xlsb`, `ods`, `csv`, `tsv`, `scjson`. Installing the app takes those formats over from the

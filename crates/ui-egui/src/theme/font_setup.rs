@@ -223,10 +223,37 @@ pub fn craft_fonts_loaded() -> bool {
     !craft_fonts::CRAFT_FONTS.is_empty()
 }
 
-/// Whether the native-only Simplified Chinese craft face (LXGW WenKai Lite) was embedded. A web
-/// build or an older craft-fonts checkout without `fonts/simplified-chinese-manifest.txt` has none.
+/// Whether this build was made with the Simplified Chinese interface face: the native full LXGW
+/// face, or the web build's derived subset (`GRIDCRAFT_UI_HANS`). Either covers the hanzi the
+/// interface catalog draws; only the full one also covers Chinese document text.
 pub fn chinese_font_loaded() -> bool {
-    craft_font_faces().iter().any(|(_, f)| f.family == "LXGW WenKai Lite" && f.style == "Regular")
+    craft_font_faces()
+        .iter()
+        .any(|(_, f)| f.style == "Regular" && matches!(f.family, "LXGW WenKai Lite" | crate::craft_fonts_policy::UI_HANS_FAMILY))
+}
+
+/// Whether an embedded craft-fonts family of this name is in the build's font set.
+fn has_craft_family(family: &str) -> bool {
+    craft_font_faces().iter().any(|(_, f)| f.family == family)
+}
+
+/// Whether this build can draw the interface labels of `language`.
+///
+/// Latin scripts always: egui's bundled faces cover them. A CJK language needs a face this build
+/// carries — natively the installed system fonts cover it, in the browser only an embedded one
+/// does, which is why the web start-up refuses a CJK browser locale it cannot paint
+/// (`apps/gridcraft-web/src/web.rs`).
+pub fn ui_language_has_face(language: crate::i18n::Language) -> bool {
+    use crate::i18n::Language;
+    if !cfg!(target_arch = "wasm32") {
+        return true;
+    }
+    match language {
+        Language::Zh => chinese_font_loaded(),
+        Language::Ja => has_craft_family("BIZ UDPGothic"),
+        Language::Ko => has_craft_family("NanumGothic"),
+        _ => true,
+    }
 }
 
 /// Whether this build was made with `CRAFT_FONTS_REQUIRED=1`. Acceptance tests must fail rather
