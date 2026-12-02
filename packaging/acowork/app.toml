@@ -1,5 +1,5 @@
 id = "gridcraft"
-version = "0.19.6"
+version = "0.19.5"
 name = "GridCraft (ACowork)"
 description = "ACowork hosted adaptation of GridCraft - Spreadsheets and data in an iframe. Based on GridCraft by the ArtCraft team; not an ArtCraft product."
 icon = "gridcraft"
