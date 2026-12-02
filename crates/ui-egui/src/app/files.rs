@@ -78,6 +78,24 @@ impl SheetApp {
             .collect()
     }
 
+    /// Installs font files that arrived asynchronously (Add Font… on the web).
+    pub(super) fn poll_async_fonts(&mut self) {
+        let arrived: Vec<(String, Vec<u8>)> = self
+            .services
+            .font_inbox
+            .as_ref()
+            .map(|i| std::mem::take(&mut *i.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+            .unwrap_or_default();
+        for (name, bytes) in arrived {
+            let b64 = gridcraft_engine::io::base64_encode(&bytes);
+            match self.run("font.add", json!({"name": &name, "data": &b64})) {
+                Ok(_) => {}
+                Err(e) => self.message = Some(("GridCraft".into(), clean_error(&e))),
+            }
+            self.after_engine();
+        }
+    }
+
     /// Opens files that arrived asynchronously (web file picker, dropped files).
     pub(super) fn poll_async_opens(&mut self) {
         let arrived: Vec<(String, Vec<u8>)> = self

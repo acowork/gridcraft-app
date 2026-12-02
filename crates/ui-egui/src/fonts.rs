@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// A font file is skipped by the scan past this size: a catalog only needs each face's name, and a
 /// damaged or enormous file must not turn startup into a long read.
@@ -20,21 +20,26 @@ use std::sync::OnceLock;
 const MAX_FONT_FILE: u64 = 64 << 20;
 
 /// Reads a font file of at most [`MAX_FONT_FILE`] bytes, even when it grows after it was found.
-#[cfg(not(target_arch = "wasm32"))]
+/// Also resolves host-added faces stored under `added://…` paths.
 pub(crate) fn read_font(path: &std::path::Path) -> Option<Vec<u8>> {
-    use std::io::Read as _;
-    let file = std::fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_FONT_FILE {
+    if let Some(bytes) = runtime_bytes(path) {
+        return Some(bytes);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
         return None;
     }
-    let mut bytes = Vec::new();
-    file.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= MAX_FONT_FILE).then_some(bytes)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn read_font(_path: &std::path::Path) -> Option<Vec<u8>> {
-    None
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::io::Read as _;
+        let file = std::fs::File::open(path).ok()?;
+        if file.metadata().ok()?.len() > MAX_FONT_FILE {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= MAX_FONT_FILE).then_some(bytes)
+    }
 }
 
 /// A face keeps at most this many family names, so a hostile `name` table can't grow the catalog.
@@ -237,9 +242,52 @@ pub fn scan_done() -> bool {
 }
 
 /// The faces of one installed family, by any of its names, regular-weight first (the order roles
-/// pick from).
+/// pick from). Falls back to faces the ACowork host added with `font.add`.
 pub fn faces_of(family: &str) -> Vec<Face> {
-    catalog_now().map(|cat| faces_named(cat, family)).unwrap_or_default()
+    let system = catalog_now().map(|cat| faces_named(cat, family)).unwrap_or_default();
+    if !system.is_empty() {
+        return system;
+    }
+    runtime_faces(family)
+}
+
+/// Convert host-added faces into [`Face`] values whose bytes [`read_font`] can resolve.
+fn runtime_faces(family: &str) -> Vec<Face> {
+    let added = gridcraft_engine::runtime_fonts::faces_of(family);
+    if added.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(added.len());
+    for face in added {
+        let path = runtime_path(&face.bytes, face.index);
+        remember_runtime_bytes(path.clone(), Arc::clone(&face.bytes));
+        out.push(Face {
+            family: face.family,
+            names: face.names,
+            path,
+            index: face.index,
+            weight: face.weight,
+            italic: face.italic,
+        });
+    }
+    out
+}
+
+fn runtime_path(bytes: &std::sync::Arc<[u8]>, index: u32) -> PathBuf {
+    PathBuf::from(format!("added://{:p}:{index}", std::sync::Arc::as_ptr(bytes)))
+}
+
+static RUNTIME_BYTES: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<[u8]>>>> = OnceLock::new();
+
+fn remember_runtime_bytes(path: PathBuf, bytes: std::sync::Arc<[u8]>) {
+    let map = RUNTIME_BYTES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    map.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path, bytes);
+}
+
+fn runtime_bytes(path: &std::path::Path) -> Option<Vec<u8>> {
+    let map = RUNTIME_BYTES.get()?;
+    let guard = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.get(path).map(|b| b.as_ref().to_vec())
 }
 
 /// The faces in `cat` that go by `wanted`. When two families claim one name the winner is fixed,
@@ -265,7 +313,18 @@ fn faces_named(cat: &[Face], wanted: &str) -> Vec<Face> {
 /// [`cell_family`](crate::theme::cell_family) looks up, so `맑은 고딕` binds as `맑은 고딕`, not as
 /// the catalog's `Malgun Gothic`.
 pub fn installed_among(names: &[String]) -> Vec<String> {
-    catalog_now().map(|cat| installed_in(cat, names)).unwrap_or_default()
+    let mut out = catalog_now().map(|cat| installed_in(cat, names)).unwrap_or_default();
+    let mut seen: HashSet<String> = out.iter().map(|s| s.to_lowercase()).collect();
+    for wanted in names {
+        if seen.contains(&wanted.to_lowercase()) {
+            continue;
+        }
+        if gridcraft_engine::runtime_fonts::has_family(wanted) && seen.insert(wanted.to_lowercase()) {
+            out.push(wanted.clone());
+        }
+    }
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+    out
 }
 
 /// [`installed_among`] over a given catalog. Names dedupe exactly, not case-folded: a role key is
@@ -284,18 +343,37 @@ fn installed_in(cat: &[Face], names: &[String]) -> Vec<String> {
 }
 
 /// The font list a combo box shows: the standard [`crate::ribbon::FONTS`] names first (what Excel
-/// offers, and what we substitute), then every other installed family A–Z. Never blocks: until the
-/// background scan finishes it returns just the standard names.
+/// offers, and what we substitute), then every other installed family A–Z, then faces the ACowork
+/// host added via `font.add`. Never blocks: until the background scan finishes it returns the
+/// standard names plus any runtime faces.
+/// Chinese faces the ACowork host serves at `/fonts/<family>` on every platform (Windows SimSun /
+/// YaHei, macOS Songti/PingFang, Linux Noto CJK — same aliases). Listed even before `font.add`
+/// finishes, so New / template workbooks still show them in the ribbon.
+const HOST_CJK: &[&str] = &["宋体", "微软雅黑"];
+
 pub fn families() -> Vec<String> {
     let mut out: Vec<String> = crate::ribbon::FONTS.iter().map(|s| s.to_string()).collect();
-    let Some(cat) = catalog_now() else { return out };
     let mut seen: HashSet<String> = out.iter().map(|s| s.to_lowercase()).collect();
-    let mut installed: Vec<String> = cat.iter().map(|f| f.family.clone()).collect();
-    installed.sort_by_key(|a| a.to_lowercase());
-    installed.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    for f in installed {
-        if seen.insert(f.to_lowercase()) {
-            out.push(f);
+    for name in HOST_CJK {
+        if seen.insert((*name).to_lowercase()) {
+            out.push((*name).to_string());
+        }
+    }
+    if let Some(cat) = catalog_now() {
+        let mut installed: Vec<String> = cat.iter().map(|f| f.family.clone()).collect();
+        installed.sort_by_key(|a| a.to_lowercase());
+        installed.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        for f in installed {
+            if seen.insert(f.to_lowercase()) {
+                out.push(f);
+            }
+        }
+    }
+    // Host-injected faces (宋体 / 微软雅黑 on wasm): show under the name the host asked for when
+    // that is a localized alias, else the typographic family.
+    for name in gridcraft_engine::runtime_fonts::all_family_names() {
+        if seen.insert(name.to_lowercase()) {
+            out.push(name);
         }
     }
     out

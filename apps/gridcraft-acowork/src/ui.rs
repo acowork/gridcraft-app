@@ -109,7 +109,8 @@ const BRIDGE_SCRIPT: &str = r##"<script data-acowork-bridge="2">
   function addFont(f){
     var a=api();
     if(!a||typeof a.execute!=="function"||!f||!f.data)return Promise.resolve(false);
-    return Promise.resolve(a.execute("font.add",{data:f.data,name:f.name||"font"}))
+    // Pass `family` so `/fonts/宋体` → Songti/Noto still registers the requested Chinese name.
+    return Promise.resolve(a.execute("font.add",{data:f.data,name:f.name||"font",family:f.family||f.name||""}))
       .then(function(){return true;},function(){return false;});
   }
 
@@ -236,7 +237,7 @@ const BRIDGE_SCRIPT: &str = r##"<script data-acowork-bridge="2">
       var el=list[i];
       if(el.hasAttribute(TAGGED))continue;
       el.setAttribute(TAGGED,"1");
-      el.addEventListener(APP+":ready",function(){appReady=true;flush();});
+      el.addEventListener(APP+":ready",function(){appReady=true;flush();setTimeout(preloadCommon,600);});
       el.addEventListener(APP+":save",function(e){
         var d=e.detail||{};
         // The app hands save bytes over as a transferred ArrayBuffer; the host writes a
@@ -423,8 +424,14 @@ const BRIDGE_SCRIPT: &str = r##"<script data-acowork-bridge="2">
   }
 
   // Common faces a Chinese document picks by hand. Names, not files: `/fonts` decides which
-  // of them this machine has.
+  // of them this machine has. Also run on app ready (New / template), not only after openFile.
   var COMMON=["宋体","微软雅黑"];
+  var hostFontsLoading=false;
+  function fontListUrl(){
+    var at=(location.pathname||"").indexOf("/ui/");
+    var base=at>=0?(location.pathname||"").slice(0,at):"";
+    return base+"/fonts";
+  }
   function preloadCommon(){
     var a=api();
     if(!a||typeof a.execute!=="function"||pending)return;
@@ -445,6 +452,25 @@ const BRIDGE_SCRIPT: &str = r##"<script data-acowork-bridge="2">
         .then(again,again);
     })();
   }
+  // Load every family this machine can serve (ribbon "Load System Fonts…"). WebView2 has no
+  // queryLocalFonts; the app's own `/fonts` list is the host substitute.
+  function loadAllHostFonts(){
+    if(hostFontsLoading)return;
+    hostFontsLoading=true;
+    var a=api();
+    fetch(fontListUrl()).then(function(r){return r.ok?r.json():[];}).catch(function(){return [];})
+      .then(function(list){
+        var names=(list&&list.length)?list:COMMON.slice();
+        var i=0;
+        (function next(){
+          if(i>=names.length){hostFontsLoading=false;return;}
+          var name=names[i++];
+          loadFamily(name).then(function(){setTimeout(next,30);},function(){setTimeout(next,30);});
+        })();
+      });
+    if(a){/* keep a referenced so minify keeps api() */}
+  }
+  window.acoworkLoadHostFonts=loadAllHostFonts;
 
   function retry(p){
     if(!p||pending!==p)return;

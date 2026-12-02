@@ -23,6 +23,7 @@ pub mod pivot;
 pub mod pivot_calc;
 pub mod recent;
 pub mod record;
+pub mod runtime_fonts;
 pub mod sample;
 pub mod selection;
 pub mod tables;

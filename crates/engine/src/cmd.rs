@@ -9,6 +9,7 @@ pub mod edit;
 pub mod equation;
 pub mod extra;
 pub mod file;
+pub mod font;
 pub mod forecast;
 pub mod format;
 pub mod formulas;
@@ -166,6 +167,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(file::specs());
         v.extend(edit::specs());
         v.extend(format::specs());
+        v.extend(font::specs());
         v.extend(sheet::specs());
         v.extend(insert::specs());
         v.extend(controls::specs());

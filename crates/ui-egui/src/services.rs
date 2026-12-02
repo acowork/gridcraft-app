@@ -39,6 +39,10 @@ pub struct Services {
     pub download: Option<Download>,
     /// Web: start an asynchronous file pick; the bytes arrive later in `inbox`.
     pub open_async: Option<Box<dyn Fn()>>,
+    /// Web: pick a font file; bytes arrive in [`Self::font_inbox`] for `font.add`.
+    pub add_font_async: Option<Box<dyn Fn()>>,
+    /// Font files picked asynchronously (name, bytes).
+    pub font_inbox: Option<Inbox>,
     /// Files delivered asynchronously (name, bytes), opened on the next frame.
     pub inbox: Option<Inbox>,
     /// Web: hand PDF bytes to the browser's print flow directly (no download,

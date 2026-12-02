@@ -28,6 +28,8 @@ gridcraft-pdf = { workspace = true }
 gridcraft-math = { workspace = true }
 image = { workspace = true }
 unicode-segmentation = "=1.13.3"
+# Parse faces for `font.add` (ACowork host injects system fonts as bytes on wasm).
+skrifa = { workspace = true }
 
 [dev-dependencies]
 gridcraft-xlsx = { workspace = true, features = ["test-support"] }

@@ -59,7 +59,7 @@ impl SheetApp {
             fonts_set: false,
             prepared_fonts: false,
             fonts_bound: Vec::new(),
-            fonts_seen: (0, 0),
+            fonts_seen: (0, 0, 0),
             fonts_rebind: false,
             fonts_han: None,
             effective_dark: false,
@@ -145,6 +145,7 @@ impl SheetApp {
         updates_ui::tick(self, ctx);
         // Files read asynchronously (web file picker, dropped files).
         self.poll_async_opens();
+        self.poll_async_fonts();
         self.autosave(ctx);
         self.update_title(ctx);
         self.request_hidden_paint(ctx);

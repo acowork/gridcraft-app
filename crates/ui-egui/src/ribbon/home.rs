@@ -579,9 +579,65 @@ fn font_combo(app: &mut SheetApp, ui: &mut Ui, st: &Style) {
     let resp = ui.add_sized([150.0, 24.0], egui::Button::new(egui::RichText::new(&name).font(theme::ui_font(12.5))).right_text(()));
     control_keytip(app, ui, &resp, "home.fontName");
     let forced = invoke(app, "home.fontName");
-    let items: Vec<(&str, String)> = FONTS.iter().map(|f| (*f, f.to_string())).collect();
+    // Same source as Format Cells: ribbon defaults plus installed / host-added families, then the
+    // ACowork actions WordCraft's picker exposes (load host faces / add a file).
+    // `editable_combo` items are `(value, display)` — action rows keep an internal value so a
+    // click never applies the label as a font name.
+    let lang = app.ui.language;
+    let family_list = crate::fonts::families();
+    let mut items: Vec<(&str, String)> = family_list.iter().map(|f| (f.as_str(), f.clone())).collect();
+    items.push(("__load_system_fonts__", lang.tr("Load System Fonts…").to_string()));
+    items.push(("__add_font__", lang.tr("Add Font…").to_string()));
     if let ComboResult::Picked(value) = editable_combo(ui, &resp, "font", &name, &items, forced) {
-        act(app, "home.fontName", json!({"name": value}));
+        match value.as_str() {
+            "__load_system_fonts__" => {
+                if request_host_font_load() {
+                    app.toast = Some((lang.tr("Loading fonts available on this computer…").to_string(), crate::now_ms()));
+                } else {
+                    app.toast = Some((lang.tr("Loading system fonts isn't available here.").to_string(), crate::now_ms()));
+                }
+            }
+            "__add_font__" => {
+                if request_add_font(app) {
+                    // File picker opens asynchronously; no toast until a file arrives.
+                } else if request_host_font_load() {
+                    app.toast = Some((lang.tr("Loading fonts available on this computer…").to_string(), crate::now_ms()));
+                } else {
+                    app.toast = Some((lang.tr("Adding a font isn't available here.").to_string(), crate::now_ms()));
+                }
+            }
+            _ => act(app, "home.fontName", json!({"name": value})),
+        }
+    }
+}
+
+/// Ask the ACowork bridge (or web shell) to pull every face `GET /fonts` can serve.
+/// Returns whether a host loader was found and invoked.
+fn request_host_font_load() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(w) = web_sys::window()
+            && let Ok(f) = js_sys::Reflect::get(&w, &"acoworkLoadHostFonts".into())
+            && f.is_function()
+        {
+            let _ = js_sys::Function::from(f).call0(&w);
+            return true;
+        }
+        return false;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
+/// Start the async font-file picker when the host provides one. Returns whether it started.
+fn request_add_font(app: &mut SheetApp) -> bool {
+    if let Some(start) = app.services.add_font_async.as_ref() {
+        start();
+        true
+    } else {
+        false
     }
 }
 

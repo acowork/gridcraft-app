@@ -14,7 +14,7 @@ impl SheetApp {
         self.fonts_rebind = false;
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         self.fonts_bound = self.used_fonts();
-        self.fonts_seen = self.fonts_key();
+        self.fonts_seen = (0, 0, 0);
     }
 
     /// The font names the open workbooks use: every style's font plus the theme's heading/body
@@ -32,12 +32,15 @@ impl SheetApp {
         names
     }
 
-    /// The open workbooks' (uid, revision), folded: [`Self::used_fonts`] changes only with it.
-    fn fonts_key(&self) -> (u64, u64) {
-        self.session
+    /// The open workbooks' (uid, revision) plus the runtime-font generation, folded:
+    /// [`Self::used_fonts`] changes with docs; host `font.add` bumps the generation.
+    fn fonts_key(&self) -> (u64, u64, u64) {
+        let (uid, rev) = self
+            .session
             .documents()
             .iter()
-            .fold((0u64, 0u64), |(uid, rev), d| (uid.wrapping_mul(31).wrapping_add(d.uid), rev.wrapping_mul(31).wrapping_add(d.revision)))
+            .fold((0u64, 0u64), |(uid, rev), d| (uid.wrapping_mul(31).wrapping_add(d.uid), rev.wrapping_mul(31).wrapping_add(d.revision)));
+        (uid, rev, gridcraft_engine::runtime_fonts::generation())
     }
 
     /// Installs the text-width closure once, on the first frame.
@@ -66,7 +69,10 @@ impl SheetApp {
             // A font-set change made last frame is active now.
             self.fonts_rebind = false;
             self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
-        } else if !defer_font_change && !self.prepared_fonts && fonts::scan_done() {
+        } else if !defer_font_change
+            && !self.prepared_fonts
+            && (fonts::scan_done() || gridcraft_engine::runtime_fonts::generation() > 0)
+        {
             self.rebind_workbook_fonts(ctx);
         }
     }
@@ -89,7 +95,7 @@ impl SheetApp {
         self.fonts_set = true;
         // The rebuilt set has no workbook fonts yet: bind them again once it is active.
         self.fonts_bound.clear();
-        self.fonts_seen = (0, 0);
+        self.fonts_seen = (0, 0, 0);
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         ctx.request_repaint();
     }
@@ -102,7 +108,14 @@ impl SheetApp {
         if seen == self.fonts_seen {
             return;
         }
-        let used = self.used_fonts();
+        let mut used = self.used_fonts();
+        // Bind every host-added family too, so the ribbon can apply 宋体 / 微软雅黑 immediately
+        // after preload and not wait for a cell to already name them.
+        for family in gridcraft_engine::runtime_fonts::families() {
+            if !used.iter().any(|n| n.eq_ignore_ascii_case(&family)) {
+                used.push(family);
+            }
+        }
         self.fonts_seen = seen;
         if used == self.fonts_bound {
             return;
