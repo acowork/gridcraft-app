@@ -251,7 +251,7 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
                 ctx.request_repaint();
             });
         })),
-        download: Some(Box::new(|name: &str, bytes: &[u8]| {
+        download: Some(Box::new(|name: &str, bytes: &[u8], _intent: gridcraft_ui_egui::SaveIntent| {
             if let Err(e) = download(name, bytes) {
                 log::error!("download of {name} failed: {e}");
             }

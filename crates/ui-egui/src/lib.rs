@@ -87,7 +87,7 @@ mod services;
 mod state;
 
 pub use clock::{monotonic_ms, now_ms};
-pub use services::{Chrome, Inbox, Services};
+pub use services::{Chrome, Inbox, SaveIntent, Services};
 pub use state::{NoticeKind, OpenWindow, SaveAnswer, SheetView};
 pub mod desktop_theme;
 
@@ -361,6 +361,9 @@ pub struct SheetApp {
     pub framework_dialogs: craft_ui::dialog::DialogHost,
     /// Who GridCraft is to the framework's dialogs.
     framework_host: std::sync::Arc<craft_host::Host>,
+    /// Workbooks opened or saved in this browser session, keyed by path and file name, so Recent
+    /// can reopen them when there is no filesystem to read.
+    web_bytes: std::collections::HashMap<String, std::sync::Arc<[u8]>>,
 }
 
 /// Strips the engine's error prefixes for message boxes.

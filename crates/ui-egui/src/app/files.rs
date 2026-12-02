@@ -1,8 +1,64 @@
 use super::{Json, Notice, NoticeKind, OpenWindow, SheetApp, clean_error, json};
 
 impl SheetApp {
+    /// Whether opens arrive as bytes (web / ACowork) rather than filesystem paths.
+    fn web_opens(&self) -> bool {
+        self.services.inbox.is_some() || self.services.download.is_some() || cfg!(target_arch = "wasm32")
+    }
+
+    /// Keep `bytes` for a later Recent reopen under `path` (and its file name) on the web.
+    pub(crate) fn remember_web_bytes(&mut self, path: &str, bytes: impl AsRef<[u8]>) {
+        if !self.web_opens() {
+            return;
+        }
+        let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_ref());
+        self.web_bytes.insert(path.to_string(), bytes.clone());
+        if let Some(name) = std::path::Path::new(path).file_name().and_then(|n| n.to_str())
+            && name != path
+        {
+            self.web_bytes.insert(name.to_string(), bytes);
+        }
+        if self.web_bytes.len() > 40 {
+            let keep: std::collections::HashSet<&str> = self
+                .ui
+                .recent
+                .iter()
+                .flat_map(|p| {
+                    let name = std::path::Path::new(p).file_name().and_then(|n| n.to_str());
+                    std::iter::once(p.as_str()).chain(name)
+                })
+                .chain(std::iter::once(path))
+                .chain(std::path::Path::new(path).file_name().and_then(|n| n.to_str()))
+                .collect();
+            self.web_bytes.retain(|k, _| keep.contains(k.as_str()));
+        }
+    }
+
+    fn web_bytes_for(&self, path: &str) -> Option<std::sync::Arc<[u8]>> {
+        self.web_bytes.get(path).cloned().or_else(|| {
+            std::path::Path::new(path).file_name().and_then(|n| n.to_str()).and_then(|name| self.web_bytes.get(name).cloned())
+        })
+    }
+
     pub fn open_path(&mut self, path: &str) {
-        match self.run("file.open", json!({"path": path})) {
+        let open = if self.web_opens() {
+            if self.session.documents().iter().any(|d| d.path.as_deref() == Some(path)) {
+                json!({"path": path})
+            } else if let Some(bytes) = self.web_bytes_for(path) {
+                json!({
+                    "path": path,
+                    "name": path,
+                    "base64": gridcraft_engine::io::base64_encode(bytes.as_ref()),
+                })
+            } else {
+                self.message = Some(("GridCraft".into(), format!("{path}: on the web, open this file again from File › Open")));
+                self.after_engine();
+                return;
+            }
+        } else {
+            json!({"path": path})
+        };
+        match self.run("file.open", open) {
             Ok(r) => self.after_open(Some(path), &r),
             // A password-protected workbook: ask for the password; the dialog opens it.
             Err(e) if e.contains(gridcraft_engine::io::PASSWORD_REQUIRED) => self.open_dialog("openPassword", json!({"path": path})),
@@ -105,13 +161,11 @@ impl SheetApp {
             .map(|i| std::mem::take(&mut *i.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
             .unwrap_or_default();
         for (name, bytes) in arrived {
+            self.remember_web_bytes(&name, &bytes);
             let b64 = gridcraft_engine::io::base64_encode(&bytes);
-            match self.run("file.open", json!({"name": &name, "base64": &b64})) {
+            match self.run("file.open", json!({"path": &name, "name": &name, "base64": &b64})) {
                 // A file picked from File › Open (web) arrives here: show it, not the Backstage.
-                Ok(r) => {
-                    self.backstage = None;
-                    self.show_open_warnings(&r);
-                }
+                Ok(r) => self.after_open(Some(&name), &r),
                 Err(e) if e.contains(gridcraft_engine::io::PASSWORD_REQUIRED) => {
                     self.backstage = None;
                     self.open_dialog("openPassword", json!({"name": name, "base64": b64}));

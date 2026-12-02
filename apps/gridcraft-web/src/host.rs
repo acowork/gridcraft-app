@@ -15,7 +15,9 @@
 //! - `gridcraft:save` (to the host): `{ name, saveAs, bytes, export }` for every file GridCraft
 //!   would otherwise download. With `export: false`, the host stores the XLSX workbook; with
 //!   `export: true`, it stores a separate file (such as a PDF) without replacing the workbook.
-//!   `saveAs` remains `false`; it does not distinguish Save from Save As here.
+//!   `saveAs` is `true` when the user asked for a new file (File › Save As, or an export whose
+//!   format they picked) and `false` for a plain Save: the app knows which, and a page cannot
+//!   tell the two apart from the name alone.
 //! - `gridcraft:dirty` whenever unsaved changes appear or go away, `gridcraft:failed` when the
 //!   app couldn't start.
 //!
@@ -28,7 +30,7 @@ use std::rc::Rc;
 
 use craft_web_host::web::{FileData, Host, Message};
 use craft_web_host::{Mode, Outgoing, file_name, message_type};
-use gridcraft_ui_egui::{Inbox, Services, SheetApp};
+use gridcraft_ui_egui::{Inbox, SaveIntent, Services, SheetApp};
 use wasm_bindgen::JsValue;
 
 use crate::host_save::{SaveMessage, sync_saved};
@@ -76,8 +78,8 @@ impl Bridge {
     pub fn connect(&self, services: &mut Services, inbox: Inbox, ctx: egui::Context) {
         self.listen(inbox, ctx);
         let bridge = self.clone();
-        services.download = Some(Box::new(move |name: &str, bytes: &[u8]| {
-            if let Err(e) = bridge.post_save(name, bytes) {
+        services.download = Some(Box::new(move |name: &str, bytes: &[u8], intent: SaveIntent| {
+            if let Err(e) = bridge.post_save(name, bytes, intent) {
                 log::error!("couldn't hand {name} to the page: {e}");
             }
         }));
@@ -108,9 +110,11 @@ impl Bridge {
         self.host.post_dirty(app.session.documents().iter().any(|d| d.is_dirty()));
     }
 
-    fn post_save(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+    fn post_save(&self, path: &str, bytes: &[u8], intent: SaveIntent) -> Result<(), String> {
         let name = file_name(Some(path), "document");
-        self.save_target.post(SaveMessage::new(&name, bytes)).map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))?;
+        let mut message = SaveMessage::new(&name, bytes);
+        message.save_as = intent == SaveIntent::SaveAs;
+        self.save_target.post(message).map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))?;
         self.saved.borrow_mut().push(name);
         Ok(())
     }
@@ -139,7 +143,7 @@ impl SaveTarget {
         let set = |key, value: JsValue| js_sys::Reflect::set(&payload, &JsValue::from_str(key), &value);
         set("name", save.name.into())?;
         set("bytes", buffer.clone().into())?;
-        set("saveAs", JsValue::FALSE)?;
+        set("saveAs", JsValue::from_bool(save.save_as))?;
         set("export", JsValue::from_bool(save.export))?;
         match self {
             Self::Parent { parent, origin } => {

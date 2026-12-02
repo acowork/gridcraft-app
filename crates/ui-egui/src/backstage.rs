@@ -800,7 +800,7 @@ pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
             let name = r.get("name").and_then(Json::as_str).map_or_else(|| format!("{stem}.{fmt}"), str::to_string);
             match (bytes, &app.services.download) {
                 (Some(b), Some(dl)) => {
-                    dl(&name, &b);
+                    dl(&name, &b, crate::SaveIntent::Save);
                     true
                 }
                 _ => false,

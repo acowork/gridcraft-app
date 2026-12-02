@@ -9,12 +9,14 @@ pub struct SaveMessage<'a> {
     pub name: &'a str,
     pub bytes: &'a [u8],
     pub export: bool,
+    /// The user asked for a new file (File › Save As), not a Save of the open document.
+    pub save_as: bool,
 }
 
 impl<'a> SaveMessage<'a> {
     pub fn new(name: &'a str, bytes: &'a [u8]) -> Self {
         // All other outputs are exports, not necessarily PDFs.
-        Self { name, bytes, export: !is_workbook(name) }
+        Self { name, bytes, export: !is_workbook(name), save_as: false }
     }
 }
 

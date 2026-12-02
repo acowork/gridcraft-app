@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gridcraft_engine::{Session, core::CellRef, core::Value};
 use gridcraft_ui_egui::i18n::Language;
-use gridcraft_ui_egui::{Services, SheetApp};
+use gridcraft_ui_egui::{SaveIntent, Services, SheetApp};
 
 fn harness(services: Services) -> egui_kittest::Harness<'static, SheetApp> {
     crate::support::services_harness(services, 4)
@@ -137,7 +137,7 @@ fn save_actions_include_the_cell_draft_and_close_keeps_the_unsaved_prompt() {
     let downloads = Arc::new(Mutex::new(Vec::<(String, Vec<u8>)>::new()));
     let capture = downloads.clone();
     let mut h = harness(Services {
-        download: Some(Box::new(move |name, bytes| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
+        download: Some(Box::new(move |name, bytes, _| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
         ..Default::default()
     });
     h.input_mut().events.push(egui::Event::Text("123".into()));
@@ -286,11 +286,32 @@ fn file_account_shows_the_version_and_opens_about() {
 }
 
 #[test]
+fn a_download_says_whether_the_user_asked_for_a_new_file() {
+    // A host that stores documents decides "write it back in place" vs "ask where it goes"
+    // from this flag alone: a Save As that keeps the name and a Save after a rename are
+    // otherwise indistinguishable from the bytes and the name.
+    let got = Arc::new(Mutex::new(Vec::<(String, SaveIntent)>::new()));
+    let capture = got.clone();
+    let mut h = harness(Services {
+        download: Some(Box::new(move |name, _, intent| capture.lock().unwrap().push((name.to_string(), intent)))),
+        ..Default::default()
+    });
+    // File › Save As on the web: the engine asks for a dialog, and with a `download`
+    // service the answer is "hand the workbook over" instead of opening a picker.
+    h.state_mut().open_dialog("saveAs", serde_json::json!({}));
+    h.state_mut().run("file.exportPdf", serde_json::json!({})).unwrap();
+    let got = got.lock().unwrap();
+    assert_eq!(got.len(), 2, "Save As and the PDF export each hand one file over");
+    assert_eq!(got[0].1, SaveIntent::SaveAs, "File › Save As is a new file for the host");
+    assert_eq!(got[1].1, SaveIntent::Save, "an export is not a Save As");
+}
+
+#[test]
 fn export_as_pdf_is_delivered_as_a_download() {
     let files = Arc::new(Mutex::new(Vec::<(String, Vec<u8>)>::new()));
     let capture = files.clone();
     let mut h = harness(Services {
-        download: Some(Box::new(move |name, bytes| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
+        download: Some(Box::new(move |name, bytes, _| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
         ..Default::default()
     });
     h.state_mut().run("file.exportPdf", serde_json::json!({})).unwrap();

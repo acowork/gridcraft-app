@@ -3,7 +3,21 @@ use super::printing;
 type PickSave = Box<dyn Fn(&str) -> Option<String>>;
 type OpenUrl = Box<dyn Fn(&str)>;
 type CopyHtml = Box<dyn FnMut(&str, &str) -> Result<(), String>>;
-type Download = Box<dyn Fn(&str, &[u8])>;
+type Download = Box<dyn Fn(&str, &[u8], SaveIntent)>;
+
+/// Why the app is handing a file to the host — the only place that distinction exists.
+///
+/// The bytes are the same in both cases; what differs is what the user asked for. `Save`
+/// replaces the file the document already has, so a host that stores documents writes it
+/// back in place. `SaveAs` came from a user choosing a new file (File › Save As, or an
+/// export whose format they picked), so a host that keeps a library may ask where it goes.
+/// A host cannot infer this from the name: a Save As that keeps the name and a Save after a
+/// rename look identical from the outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveIntent {
+    Save,
+    SaveAs,
+}
 type PrintPdf = Box<dyn Fn(&[u8])>;
 
 /// Host services the platform shell provides (file pickers, opening URLs).
