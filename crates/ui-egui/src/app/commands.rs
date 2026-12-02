@@ -59,6 +59,15 @@ impl SheetApp {
         }
         let before = self.session.active_window();
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
+        // A web client has no file system: Save hands the workbook to the page's host instead of
+        // writing a file, which is also what lets a host tell Save from Save As. Routing it here,
+        // before the engine, keeps every Save entry point (Ctrl+S, the title bar, the File tab)
+        // on the same path.
+        if id == "file.save"
+            && let Some(r) = self.save_to_web()
+        {
+            return r;
+        }
         let r = self.session.run(id, params);
         if let Some(from) = zoom_from {
             crate::grid::Trace::keep_through_zoom(self, from);
@@ -466,15 +475,10 @@ impl SheetApp {
                         let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.xlsx") } else { path };
                         self.run_or_alert("file.save", json!({"path": path}));
                     }
-                } else if self.services.download.is_some()
-                    && let Ok(r) = self.run("file.saveBytes", json!({"format": "xlsx"}))
-                    && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(gridcraft_engine::io::base64_decode)
-                {
-                    let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
-                    self.remember_web_bytes(&name, &b);
-                    if let Some(dl) = &self.services.download {
-                        dl(&name, &b, crate::SaveIntent::SaveAs);
-                    }
+                } else if self.services.download.is_some() {
+                    // No picker and no file system: the host gets the workbook and decides where
+                    // the new file goes (ACowork asks for a directory and a name).
+                    let _ = self.hand_over(crate::SaveIntent::SaveAs);
                 }
             }
             // File › Options (`file.options`) and the File tab itself open the Backstage view.

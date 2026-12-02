@@ -78,6 +78,8 @@ impl Bridge {
     pub fn connect(&self, services: &mut Services, inbox: Inbox, ctx: egui::Context) {
         self.listen(inbox, ctx);
         let bridge = self.clone();
+        // The page stores what this app saves, so a Save is a hand-over, not a Save As.
+        services.host_files = true;
         services.download = Some(Box::new(move |name: &str, bytes: &[u8], intent: SaveIntent| {
             if let Err(e) = bridge.post_save(name, bytes, intent) {
                 log::error!("couldn't hand {name} to the page: {e}");

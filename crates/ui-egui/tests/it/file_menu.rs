@@ -286,6 +286,33 @@ fn file_account_shows_the_version_and_opens_about() {
 }
 
 #[test]
+fn a_hosted_save_hands_the_workbook_over_as_a_save_not_a_save_as() {
+    // The ACowork doc library stores what the app saves. A workbook it opened has no file path
+    // and cannot get one (no file system), so Save must still be a Save: the host asked, once,
+    // because every Save was arriving as a Save As and every one of them wanted a location.
+    let got = Arc::new(Mutex::new(Vec::<(String, SaveIntent)>::new()));
+    let capture = got.clone();
+    let mut h = harness(Services {
+        host_files: true,
+        download: Some(Box::new(move |name, _, intent| capture.lock().unwrap().push((name.to_string(), intent)))),
+        ..Default::default()
+    });
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+
+    choose(&mut h, "Save");
+    assert_eq!(page(&h), None, "Save hands the workbook over instead of opening the Save As page");
+
+    // File › Save As keeps asking the host for a new file.
+    h.state_mut().open_dialog("saveAs", serde_json::json!({}));
+
+    let got = got.lock().unwrap();
+    assert_eq!(got.len(), 2);
+    assert!(got[0].0.ends_with(".xlsx"), "a Save hands over the workbook itself");
+    assert_eq!(got[0].1, SaveIntent::Save, "Save is a Save");
+    assert_eq!(got[1].1, SaveIntent::SaveAs, "Save As is not");
+}
+
+#[test]
 fn a_download_says_whether_the_user_asked_for_a_new_file() {
     // A host that stores documents decides "write it back in place" vs "ask where it goes"
     // from this flag alone: a Save As that keeps the name and a Save after a rename are

@@ -52,6 +52,9 @@ mod tests {
             assert_eq!(message.name, name);
             assert_eq!(message.bytes, bytes.as_slice());
             assert_eq!(message.bytes.as_ptr(), bytes.as_ptr(), "the payload borrows the original bytes");
+            // The caller sets this from `SaveIntent`; a Save is what remains when nothing says
+            // otherwise, so an app that never reports intent cannot turn a Save into a Save As.
+            assert!(!message.save_as, "{name}");
         }
     }
 

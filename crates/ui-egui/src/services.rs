@@ -49,8 +49,12 @@ pub struct Services {
     /// Read the picture on the system clipboard for the ribbon and menu Paste commands when it
     /// holds no text (Cmd/Ctrl+V gets it from egui's `Event::PasteImage`).
     pub paste_image: Option<Box<dyn FnMut() -> Option<image::RgbaImage>>>,
-    /// Web: deliver a file to the user (name, bytes).
+    /// Web: deliver a file to the user (name, bytes, why).
     pub download: Option<Download>,
+    /// The page's host stores the files this app saves (`gridcraft:save`, an embedding app),
+    /// so the app never needs a path from the user: a Save is a hand-over, not a Save As. A
+    /// plain browser download leaves this false — there the user is choosing a file name.
+    pub host_files: bool,
     /// Web: start an asynchronous file pick; the bytes arrive later in `inbox`.
     pub open_async: Option<Box<dyn Fn()>>,
     /// Web: pick a font file; bytes arrive in [`Self::font_inbox`] for `font.add`.

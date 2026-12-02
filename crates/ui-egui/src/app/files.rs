@@ -1,9 +1,42 @@
+use crate::services::SaveIntent;
 use super::{Json, Notice, NoticeKind, OpenWindow, SheetApp, clean_error, json};
 
 impl SheetApp {
     /// Whether opens arrive as bytes (web / ACowork) rather than filesystem paths.
     fn web_opens(&self) -> bool {
         self.services.inbox.is_some() || self.services.download.is_some() || cfg!(target_arch = "wasm32")
+    }
+
+    /// Hands the workbook to whatever serves the page, as a Save (`intent`) or a Save As.
+    ///
+    /// The bytes a web client saves are the same in both cases; `intent` is what tells a host
+    /// that stores documents whether to write the open document back or to ask where the new
+    /// file goes. No file is written here: a web build has no file system, and this is the only
+    /// way a save can reach it.
+    pub(crate) fn hand_over(&mut self, intent: SaveIntent) -> Result<Json, String> {
+        let r = self.run("file.saveBytes", json!({"format": "xlsx"}))?;
+        let bytes = r
+            .get("base64")
+            .and_then(Json::as_str)
+            .and_then(gridcraft_engine::io::base64_decode)
+            .ok_or_else(|| "the workbook could not be written".to_string())?;
+        let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
+        self.remember_web_bytes(&name, &bytes);
+        if let Some(dl) = &self.services.download {
+            dl(&name, &bytes, intent);
+        }
+        Ok(r)
+    }
+
+    /// Save for a hosted web client: `Some` when the page's host stores the files this app
+    /// saves, so `file.save` becomes a hand-over instead of an engine write that cannot work
+    /// there. `None` leaves Save to the engine — native, or a plain browser download, where the
+    /// user is the one choosing a file name.
+    pub(crate) fn save_to_web(&mut self) -> Option<Result<Json, String>> {
+        if !self.services.host_files || self.services.pick_save.is_some() || self.services.download.is_none() {
+            return None;
+        }
+        Some(self.hand_over(SaveIntent::Save))
     }
 
     /// Keep `bytes` for a later Recent reopen under `path` (and its file name) on the web.

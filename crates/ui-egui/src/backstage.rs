@@ -278,7 +278,12 @@ fn save(app: &mut SheetApp, out: &mut Outcome) {
     if !app.commit_edit(0, 0, false, false) {
         return;
     }
-    if app.session.active().is_some_and(|d| d.path.is_some()) {
+    // A host that takes the file (`download`) gives it a home itself, so a document without a
+    // path is not a reason to ask for one here: the Save As page is for choosing a *file*, and
+    // there is no file system to choose one on. Without this every Save of a freshly opened
+    // workbook was a Save As, which a storing host reads as "ask where this goes".
+    let hosted = app.services.host_files;
+    if hosted || app.session.active().is_some_and(|d| d.path.is_some()) {
         app.run_or_alert("file.save", json!({}));
         out.close = true;
     } else {
