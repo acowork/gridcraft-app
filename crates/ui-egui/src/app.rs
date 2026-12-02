@@ -554,6 +554,26 @@ mod lifecycle_tests {
     }
 
     #[test]
+    /// A hosted Save As renames the document in the host: the title must follow, even
+    /// though the document already had a path (the title bar reads the path's name).
+    fn a_host_name_replaces_the_old_one_in_the_title_bar() {
+        let mut app = app();
+        let doc = app.session.active_mut().unwrap();
+        doc.path = Some("a.xlsx".into());
+        doc.title = "a.xlsx".into();
+        assert_eq!(app.session.active().unwrap().display_title(), "a.xlsx");
+
+        app.apply_host_name("b.xlsx");
+
+        let doc = app.session.active().unwrap();
+        assert_eq!(doc.display_title(), "b.xlsx", "the title bar shows what the host stored");
+        assert_eq!(doc.path.as_deref(), Some("b.xlsx"), "the path names the same file as the title");
+
+        app.apply_host_name("");
+        assert_eq!(app.session.active().unwrap().display_title(), "b.xlsx", "a host that says nothing renames nothing");
+    }
+
+    #[test]
     /// The title is sent on the first tick and after a rename, but not on every unchanged frame.
     fn a_logic_only_tick_updates_the_title_once_per_change() {
         let ctx = egui::Context::default();

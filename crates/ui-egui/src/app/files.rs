@@ -67,6 +67,34 @@ impl SheetApp {
         }
     }
 
+    /// The host's own name for the file it just stored.
+    ///
+    /// A Save As renames the document in the host (and a library may de-duplicate
+    /// the name), so the app's idea of the file has to follow. The title bar reads
+    /// [`gridcraft_engine::Document::display_title`], which prefers the path's file
+    /// name over the title — hence both are set, not just the title.
+    pub fn apply_host_name(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let Some(doc) = self.session.active() else { return };
+        if doc.display_title() == name {
+            return;
+        }
+        // On the web the bytes are reachable by path (Recent, and a reopen): keep
+        // them under the name the host will use from now on, or the next open of
+        // this document would not find them.
+        let bytes = doc.path.as_deref().and_then(|path| self.web_bytes_for(path));
+        if let Some(doc) = self.session.active_mut() {
+            doc.path = Some(name.to_string());
+            doc.title = name.to_string();
+        }
+        if let Some(bytes) = bytes {
+            self.remember_web_bytes(name, bytes.as_ref());
+        }
+    }
+
     fn web_bytes_for(&self, path: &str) -> Option<std::sync::Arc<[u8]>> {
         self.web_bytes.get(path).cloned().or_else(|| {
             std::path::Path::new(path).file_name().and_then(|n| n.to_str()).and_then(|name| self.web_bytes.get(name).cloned())

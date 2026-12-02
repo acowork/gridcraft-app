@@ -513,7 +513,9 @@ const BRIDGE_SCRIPT: &str = r##"<script data-acowork-bridge="2">
       if(id!==null&&answered[id])return;
       deliver(d);
     }
-    else if(d.type==="saved")fire("saved",{id:d.id});
+    // The host answers with the entry's real name: a Save As renamed the file,
+    // or the library de-duplicated it, and the app's title bar must follow.
+    else if(d.type==="saved")fire("saved",{id:d.id,name:d.name||""});
     else if(d.type==="saveFailed")fire("failed",{error:d.error||"save failed",id:d.id});
   });
 

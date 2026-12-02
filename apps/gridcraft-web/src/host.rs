@@ -51,6 +51,12 @@ pub struct Bridge {
     save_target: Rc<SaveTarget>,
     /// Names of the files handed to the host since the last frame.
     saved: Rc<RefCell<Vec<String>>>,
+    /// The name the host stored the last save under, when it differs from ours: a
+    /// Save As renamed the file, or the library de-duplicated it.
+    stored_as: Rc<RefCell<Option<String>>>,
+    /// Wakes the app for a repaint: a name arrives between frames, and an idle app
+    /// would otherwise keep the old title until the user moves the mouse.
+    repaint: Rc<RefCell<Option<egui::Context>>>,
 }
 
 impl Bridge {
@@ -70,12 +76,21 @@ impl Bridge {
             }
             Mode::Page => SaveTarget::Page(canvas.clone()),
         };
-        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default() })
+        let bridge = Self {
+            host: Rc::new(host),
+            save_target: Rc::new(save_target),
+            saved: Rc::default(),
+            stored_as: Rc::default(),
+            repaint: Rc::default(),
+        };
+        bridge.listen_saved_names();
+        Some(bridge)
     }
 
     /// Send saved and exported files to the host instead of downloading them, and hear files
     /// from it.
     pub fn connect(&self, services: &mut Services, inbox: Inbox, ctx: egui::Context) {
+        *self.repaint.borrow_mut() = Some(ctx.clone());
         self.listen(inbox, ctx);
         let bridge = self.clone();
         // The page stores what this app saves, so a Save is a hand-over, not a Save As.
@@ -107,6 +122,11 @@ impl Bridge {
     /// name it was saved as, and the host hears when unsaved changes appear or go away (the
     /// crate does not repeat a state it already reported).
     pub fn sync(&self, app: &mut SheetApp) {
+        // Before the receipt: `sync_saved` only names an untitled document, and the
+        // rename has already settled which name this document carries.
+        if let Some(name) = self.stored_as.borrow_mut().take() {
+            app.apply_host_name(&name);
+        }
         let saved = std::mem::take(&mut *self.saved.borrow_mut());
         sync_saved(&saved, app);
         self.host.post_dirty(app.session.documents().iter().any(|d| d.is_dirty()));
@@ -120,6 +140,39 @@ impl Bridge {
         self.saved.borrow_mut().push(name);
         Ok(())
     }
+
+    /// The page answers each save with `saved` and the name the entry ended up
+    /// with. The host crate's `Message::Saved` carries only the id, so the name is
+    /// read from the same event directly.
+    fn listen_saved_names(&self) {
+        use wasm_bindgen::JsCast;
+        let SaveTarget::Page(canvas) = &*self.save_target else { return };
+        let stored_as = self.stored_as.clone();
+        let repaint = self.repaint.clone();
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+            move |event: web_sys::Event| {
+                let name = js_sys::Reflect::get(&event, &JsValue::from_str("detail"))
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &JsValue::from_str("name")).ok())
+                    .and_then(|name| name.as_string())
+                    .unwrap_or_default();
+                if !name.is_empty() {
+                    *stored_as.borrow_mut() = Some(name);
+                    if let Some(ctx) = repaint.borrow().as_ref() {
+                        ctx.request_repaint();
+                    }
+                }
+            },
+        );
+        let target: &web_sys::EventTarget = canvas.as_ref();
+        let _ = target.add_event_listener_with_callback(
+            &message_type(APP, "saved"),
+            handler.as_ref().unchecked_ref(),
+        );
+        // The canvas lives as long as the page: the listener has to as well.
+        handler.forget();
+    }
+
 
     fn listen(&self, inbox: Inbox, ctx: egui::Context) {
         self.host.listen(move |message| {
