@@ -503,7 +503,7 @@ impl SheetApp {
                         // where the new file goes (ACowork asks for a directory and a name).
                         let _ = self.hand_over(crate::SaveIntent::SaveAs);
                     } else {
-                        self.download_workbook("xlsx");
+                        self.download_workbook("xlsx", crate::SaveIntent::SaveAs);
                     }
                 }
             }
