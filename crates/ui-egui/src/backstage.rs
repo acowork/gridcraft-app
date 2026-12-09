@@ -774,7 +774,12 @@ pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
     };
     let title = app.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
     let stem = std::path::Path::new(&title).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1").to_string();
-    if let Some(pick) = &app.services.pick_save {
+    // A page that stores this app's files serves the bytes itself (`host_files`): it has no file
+    // system to write a picked path into, so a save dialog would only be answered with nothing.
+    // The hand-over below is the export there.
+    if !app.services.host_files
+        && let Some(pick) = &app.services.pick_save
+    {
         let Some(path) = pick(&format!("{stem}.{fmt}")) else { return false };
         // The picker may suggest a workbook extension; the export writes the chosen format.
         let path = std::path::Path::new(&path).with_extension(fmt).to_string_lossy().into_owned();
