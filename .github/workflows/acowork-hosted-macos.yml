@@ -59,6 +59,17 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/trunk" --version
 
+      - name: Install the font subsetter
+        # packaging/acowork/subset-ui-font.py cuts the Chinese interface face down
+        # to the hanzi this app's i18n actually draws; it needs fontTools, which
+        # is not in the runner's Python.
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --upgrade pip fonttools
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/python" -c "import fontTools; print('fontTools', fontTools.version)"
+
       - name: Check out craft-fonts
         run: |
           set -euo pipefail
